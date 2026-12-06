@@ -5,7 +5,7 @@
 
   const SERVERS = {
     istanbul: { name: 'EU Istanbul', url: 'wss://REPLACE-istanbul.example.com', L: 'I' },
-    frankfurt: { name: 'EU Frankfurt', url: 'wss://REPLACE-frankfurt.example.com', L: 'F' },
+    frankfurt: { name: 'EU Frankfurt', url: 'wss://liveio-frankfurt.onrender.com', L: 'F' },
     arizona: { name: 'USA Arizona', url: 'wss://REPLACE-arizona.example.com', L: 'A' },
     china: { name: 'China', url: 'wss://REPLACE-china.example.com', L: 'C' },
     local: { name: 'Local test', url: 'ws://localhost:8080', L: 'L' }
