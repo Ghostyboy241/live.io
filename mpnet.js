@@ -2,17 +2,8 @@
 (function (Scratch) {
   'use strict';
   if (!Scratch.extensions.unsandboxed) {
-    // Sandbox'ta çalışamaz: projenin takılmaması için boş eklenti kaydet.
-    class Stub {
-      getInfo() {
-        return { id: 'mpnet', name: 'Multiplayer', blocks: [
-          { opcode: 'gameStarted', blockType: Scratch.BlockType.COMMAND, text: 'net game started' },
-          { opcode: 'pinfo', blockType: Scratch.BlockType.REPORTER, text: 'net player [N] [F]', arguments: { N: { type: Scratch.ArgumentType.NUMBER, defaultValue: 1 }, F: { type: Scratch.ArgumentType.STRING, defaultValue: 'x' } } },
-          { opcode: 'role', blockType: Scratch.BlockType.REPORTER, text: 'net role' }] };
-      }
-      gameStarted() {} pinfo() { return 0; } role() { return 0; }
-    }
-    Scratch.extensions.register(new Stub());
+    try { alert('Multiplayer eklentisi "Run extension without sandbox" ile yüklenmeli.'); } catch (e) {}
+    Scratch.extensions.register({ getInfo: () => ({ id: 'mpnet', name: 'Multiplayer', blocks: [] }) });
     return;
   }
   const vm = Scratch.vm, rt = vm.runtime;
@@ -390,28 +381,27 @@
   rt.on('PROJECT_START', () => { if (!S.peer && S.role === 0 && !ui) showMenu(); });
   rt.on('PROJECT_STOP_ALL', () => {});
 
-  class Net {
-    getInfo() {
-      return {
-        id: 'mpnet', name: 'Multiplayer',
-        blocks: [
-          { opcode: 'gameStarted', blockType: Scratch.BlockType.COMMAND, text: 'net game started' },
-          { opcode: 'pinfo', blockType: Scratch.BlockType.REPORTER, text: 'net player [N] [F]', arguments: { N: { type: Scratch.ArgumentType.NUMBER, defaultValue: 1 }, F: { type: Scratch.ArgumentType.STRING, defaultValue: 'x' } } },
-          { opcode: 'role', blockType: Scratch.BlockType.REPORTER, text: 'net role' }
-        ]
-      };
-    }
-    gameStarted() { onGameStarted(); }
-    role() { return S.role; }
-    pinfo(a) {
-      const n = Math.floor(Number(a.N)), f = String(a.F), p = S.players[n];
-      const on = S.role >= 1 && S.role <= 2 && n !== S.myIdx && p && p.x !== undefined && Date.now() - p.seen < 4000 && S.roster.some((r) => r.i === n);
-      if (f === 'on') return on ? 1 : 0;
-      if (!p) return 0;
-      if (f === 'x') return p.sx; if (f === 'y') return p.sy; if (f === 'd') return p.d;
-      if (f === 'name') { const r = S.roster.find((q) => q.i === n); return r ? r.nick : ''; }
-      return 0;
-    }
+  function pinfo(n, f) {
+    const p = S.players[n];
+    const on = S.role >= 1 && S.role <= 2 && n !== S.myIdx && p && p.x !== undefined && Date.now() - p.seen < 4000 && S.roster.some((r) => r.i === n);
+    if (f === 'on') return on ? 1 : 0;
+    if (!p) return 0;
+    if (f === 'x') return p.sx; if (f === 'y') return p.sy; if (f === 'd') return p.d;
+    if (f === 'name') { const r = S.roster.find((q) => q.i === n); return r ? r.nick : ''; }
+    return 0;
   }
-  Scratch.extensions.register(new Net());
+  setInterval(() => {
+    if (S.role < 1 || S.role > 2) return;
+    for (const [list, f] of [['net px', 'x'], ['net py', 'y'], ['net pd', 'd'], ['net pon', 'on'], ['net pname', 'name']]) {
+      const l = glist(list); if (!l) continue;
+      l.value = [1, 2, 3, 4, 5, 6, 7].map((n) => pinfo(n, f));
+    }
+  }, 33);
+  const _sh = rt.startHats.bind(rt);
+  rt.startHats = function (op, fields, target) {
+    try { if (op === 'event_whenbroadcastreceived' && fields && String(fields.BROADCAST_OPTION).toLowerCase() === 'start') setTimeout(onGameStarted, 0); } catch (e) {}
+    return _sh(op, fields, target);
+  };
+  setInterval(() => { const m = orig('man'); if (m && m.visible && !S.gameOn) onGameStarted(); }, 300);
+  Scratch.extensions.register({ getInfo: () => ({ id: 'mpnet', name: 'Multiplayer', blocks: [] }) });
 })(Scratch);
