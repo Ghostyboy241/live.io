@@ -170,7 +170,7 @@
       await this.request({ t: 'join', code });
     }
 
-    leaveLobby() { this.tx({ t: 'leave' }); this.resetLobby(); }
+    leaveLobby() { this.close(); }
     lobbyCode() { return this.code; }
     myLobby() { return this.id; }
     myPlayer() { return this.slot; }
