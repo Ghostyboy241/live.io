@@ -1,0 +1,119 @@
+// live.io lobby server. Env: PORT (default 8080), REGION = I | F | A | C | L (lobby code prefix)
+const http = require('http');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 8080;
+const REGION = (process.env.REGION || 'L').toUpperCase().slice(0, 1);
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const FIELDS = ['x', 'y', 'pos', 'data1', 'data2', 'data3', 'data4', 'data5'];
+
+const lobbies = new Map();
+let nextId = 1;
+
+const blank = () => { const o = {}; for (const f of FIELDS) o[f] = 0; return o; };
+const clean = v => (typeof v === 'number' && isFinite(v)) ? v : String(v).slice(0, 200);
+const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+function makeCode() {
+  for (;;) {
+    let c = REGION;
+    for (let i = 0; i < 4; i++) c += ALPHA[Math.floor(Math.random() * ALPHA.length)];
+    if (!lobbies.has(c)) return c;
+  }
+}
+
+function leave(ws) {
+  const l = ws.lobby;
+  if (!l) return;
+  l.players[ws.slot - 1] = null;
+  const other = l.players[2 - ws.slot];
+  if (other) send(other, { t: 'peer', present: false });
+  else l.emptyAt = Date.now();
+  ws.lobby = null;
+  ws.slot = 0;
+}
+
+function enter(ws, l) {
+  if (l.players.indexOf(null) === -1) return send(ws, { t: 'error', code: 'lobby full' });
+  leave(ws);
+  const i = l.players.indexOf(null);
+  l.players[i] = ws;
+  l.emptyAt = 0;
+  ws.lobby = l;
+  ws.slot = i + 1;
+  const other = l.players[1 - i];
+  send(ws, { t: 'joined', code: l.code, id: l.id, slot: ws.slot, peer: !!other, data: l.data });
+  if (other) send(other, { t: 'peer', present: true });
+}
+
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/plain' });
+  res.end('live.io ' + REGION + ' lobbies=' + lobbies.size);
+});
+const wss = new WebSocketServer({ server, maxPayload: 2048 });
+
+wss.on('connection', ws => {
+  ws.isAlive = true;
+  ws.lobby = null;
+  ws.slot = 0;
+  ws.winStart = Date.now();
+  ws.winCount = 0;
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  ws.on('message', raw => {
+    const now = Date.now();
+    if (now - ws.winStart > 1000) { ws.winStart = now; ws.winCount = 0; }
+    if (++ws.winCount > 60) return;
+    let m;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+
+    switch (m.t) {
+      case 'ping':
+        send(ws, { t: 'pong', ts: m.ts });
+        break;
+      case 'create': {
+        const code = makeCode();
+        const l = { code, id: nextId++, players: [null, null], data: [blank(), blank()], emptyAt: 0 };
+        lobbies.set(code, l);
+        enter(ws, l);
+        break;
+      }
+      case 'join': {
+        const l = lobbies.get(String(m.code || '').trim().toUpperCase());
+        if (!l) return send(ws, { t: 'error', code: 'lobby not found' });
+        enter(ws, l);
+        break;
+      }
+      case 'leave':
+        leave(ws);
+        break;
+      case 'set': {
+        if (!ws.lobby || !m.d || typeof m.d !== 'object') return;
+        const out = {};
+        for (const f of FIELDS) if (f in m.d) out[f] = clean(m.d[f]);
+        Object.assign(ws.lobby.data[ws.slot - 1], out);
+        send(ws.lobby.players[2 - ws.slot], { t: 'data', slot: ws.slot, d: out });
+        break;
+      }
+      case 'get':
+        if (ws.lobby) send(ws, { t: 'snapshot', data: ws.lobby.data });
+        break;
+    }
+  });
+
+  ws.on('close', () => leave(ws));
+  ws.on('error', () => {});
+});
+
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+  const now = Date.now();
+  for (const [code, l] of lobbies) if (l.emptyAt && now - l.emptyAt > 60000) lobbies.delete(code);
+}, 30000);
+
+server.listen(PORT, () => console.log('live.io ' + REGION + ' on :' + PORT));
