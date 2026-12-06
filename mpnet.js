@@ -1,7 +1,20 @@
 // Farmer Multiplayer - TurboWarp unsandboxed extension (PeerJS / WebRTC, host-authoritative lobby)
 (function (Scratch) {
   'use strict';
-  if (!Scratch.extensions.unsandboxed) { console.error('[mp] unsandboxed gerekli'); try { alert('Multiplayer eklentisi "unsandboxed" yüklenmeli. Uyarıda "Allow"/izin ver seç.'); } catch (e) {} return; }
+  if (!Scratch.extensions.unsandboxed) {
+    // Sandbox'ta çalışamaz: projenin takılmaması için boş eklenti kaydet.
+    class Stub {
+      getInfo() {
+        return { id: 'mpnet', name: 'Multiplayer', blocks: [
+          { opcode: 'gameStarted', blockType: Scratch.BlockType.COMMAND, text: 'net game started' },
+          { opcode: 'pinfo', blockType: Scratch.BlockType.REPORTER, text: 'net player [N] [F]', arguments: { N: { type: Scratch.ArgumentType.NUMBER, defaultValue: 1 }, F: { type: Scratch.ArgumentType.STRING, defaultValue: 'x' } } },
+          { opcode: 'role', blockType: Scratch.BlockType.REPORTER, text: 'net role' }] };
+      }
+      gameStarted() {} pinfo() { return 0; } role() { return 0; }
+    }
+    Scratch.extensions.register(new Stub());
+    return;
+  }
   const vm = Scratch.vm, rt = vm.runtime;
   const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
   const num = (v) => { v = Number(v && v.value !== undefined ? v.value : v); return isFinite(v) ? v : 0; };
