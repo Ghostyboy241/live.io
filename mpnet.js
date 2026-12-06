@@ -53,7 +53,7 @@
     const getNick = () => {
       let n = nick.value.trim().replace(/[<>]/g, '');
       if (!n) { msg.textContent = 'Önce bir takma ad yaz.'; return null; }
-      S.nick = n; try { localStorage.setItem('farmerNick', n); } catch (e) {}
+      S.nick = n; S.menuDone = true; try { localStorage.setItem('farmerNick', n); } catch (e) {}
       return n;
     };
     const codeIn = el('input', 'display:none;width:100%;box-sizing:border-box;padding:10px;font-size:18px;border-radius:6px;border:0;margin:6px 0;text-transform:uppercase;letter-spacing:3px;text-align:center;');
@@ -378,7 +378,8 @@
   setInterval(() => {
     for (const k in S.players) { const p = S.players[k]; if (p.x === undefined) continue; p.sx += (p.x - p.sx) * 0.35; p.sy += (p.y - p.sy) * 0.35; }
   }, 33);
-  rt.on('PROJECT_START', () => { if (!S.peer && S.role === 0 && !ui) showMenu(); });
+  rt.on('PROJECT_START', () => { if (!S.menuDone && !ui) showMenu(); });
+  setTimeout(() => { try { console.log('[mp] eklenti yüklendi (unsandboxed)'); if (!S.menuDone && !ui) showMenu(); } catch (e) { console.error('[mp] menu', e); } }, 500);
   rt.on('PROJECT_STOP_ALL', () => {});
 
   function pinfo(n, f) {
