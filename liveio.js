@@ -27,12 +27,13 @@
       this.status = {};
       setTimeout(() => this.probe(this.region), 500);
       this.buf = this.blank();
+      this.cbuf = new Map();
       this.resetLobby();
       setInterval(() => this.sendPing(), 2000);
     }
 
     blank() { const o = {}; for (const f of FIELDS) o[f] = 0; return o; }
-    resetLobby() { this.code = ''; this.id = 0; this.slot = 0; this.peer = false; this.data = [this.blank(), this.blank()]; }
+    resetLobby() { this.code = ''; this.id = 0; this.slot = 0; this.peer = false; this.data = [this.blank(), this.blank()]; this.cdata = [new Map(), new Map()]; }
     tx(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
     sendPing() { this.tx({ t: 'ping', ts: Date.now() }); }
 
@@ -78,13 +79,21 @@
           this.data = [Object.assign(this.blank(), m.data[0]), Object.assign(this.blank(), m.data[1])];
           this.data[this.slot - 1] = Object.assign({}, this.buf);
           this.tx({ t: 'set', d: this.buf });
+          this.cdata = [new Map(Object.entries((m.cdata && m.cdata[0]) || {})), new Map(Object.entries((m.cdata && m.cdata[1]) || {}))];
+          this.cdata[this.slot - 1] = new Map(this.cbuf);
+          for (const [k, v] of this.cbuf) this.tx({ t: 'setc', k, v });
           this.err = '';
           if (this.pending) this.pending(true);
           break;
         case 'peer': this.peer = !!m.present; break;
         case 'data': if (m.slot === 1 || m.slot === 2) Object.assign(this.data[m.slot - 1], m.d); break;
+        case 'datac': if (m.slot === 1 || m.slot === 2) this.cdata[m.slot - 1].set(String(m.k), m.v); break;
         case 'snapshot':
-          for (let i = 0; i < 2; i++) if (i !== this.slot - 1) Object.assign(this.data[i], m.data[i]);
+          for (let i = 0; i < 2; i++) {
+            if (i === this.slot - 1) continue;
+            Object.assign(this.data[i], m.data[i]);
+            if (m.cdata && m.cdata[i]) for (const k in m.cdata[i]) this.cdata[i].set(k, m.cdata[i][k]);
+          }
           break;
         case 'error': this.err = m.code; if (this.pending) this.pending(false); break;
         case 'pong': this.ping = Math.max(1, Date.now() - m.ts); break;
@@ -144,7 +153,10 @@
           { opcode: 'setMy', blockType: C, text: 'set my [FIELD] to [VALUE]', arguments: { FIELD: { type: STR, menu: 'fields', defaultValue: 'x' }, VALUE: { type: STR, defaultValue: '0' } } },
           { opcode: 'sendMine', blockType: C, text: 'send my player data' },
           { opcode: 'getOther', blockType: C, text: 'get data from other player' },
-          { opcode: 'getData', blockType: R, text: 'get data player [PLAYER] [FIELD]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, FIELD: { type: STR, menu: 'fields', defaultValue: 'x' } } }
+          { opcode: 'getData', blockType: R, text: 'get data player [PLAYER] [FIELD]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, FIELD: { type: STR, menu: 'fields', defaultValue: 'x' } } },
+          '---',
+          { opcode: 'setMyCustom', blockType: C, text: 'set my custom [NAME] to [VALUE]', arguments: { NAME: { type: STR, defaultValue: 'name' }, VALUE: { type: STR, defaultValue: '0' } } },
+          { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } }
         ]
       };
     }
@@ -195,6 +207,8 @@
       if (!this.slot) return;
       this.data[this.slot - 1] = Object.assign({}, this.buf);
       this.tx({ t: 'set', d: this.buf });
+      this.cdata[this.slot - 1] = new Map(this.cbuf);
+      for (const [k, v] of this.cbuf) this.tx({ t: 'setc', k, v });
     }
 
     getOther() { this.tx({ t: 'get' }); }
@@ -203,6 +217,23 @@
       const p = Number(a.PLAYER);
       if (p !== 1 && p !== 2) return '';
       const v = this.data[p - 1][lc(a.FIELD)];
+      return v === undefined ? 0 : v;
+    }
+
+    setMyCustom(a) {
+      const k = String(a.NAME).trim().slice(0, 40);
+      if (!k) return;
+      this.cbuf.set(k, a.VALUE);
+      if (this.slot) {
+        this.cdata[this.slot - 1].set(k, a.VALUE);
+        this.tx({ t: 'setc', k, v: a.VALUE });
+      }
+    }
+
+    getDataCustom(a) {
+      const p = Number(a.PLAYER);
+      if (p !== 1 && p !== 2) return '';
+      const v = this.cdata[p - 1].get(String(a.NAME).trim().slice(0, 40));
       return v === undefined ? 0 : v;
     }
   }

@@ -6,6 +6,7 @@ const PORT = process.env.PORT || 8080;
 const REGION = (process.env.REGION || 'L').toUpperCase().slice(0, 1);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FIELDS = ['x', 'y', 'pos', 'data1', 'data2', 'data3', 'data4', 'data5'];
+const MAX_CUSTOM = 50;
 
 const lobbies = new Map();
 let nextId = 1;
@@ -42,7 +43,7 @@ function enter(ws, l) {
   ws.lobby = l;
   ws.slot = i + 1;
   const other = l.players[1 - i];
-  send(ws, { t: 'joined', code: l.code, id: l.id, slot: ws.slot, peer: !!other, data: l.data });
+  send(ws, { t: 'joined', code: l.code, id: l.id, slot: ws.slot, peer: !!other, data: l.data, cdata: l.cdata });
   if (other) send(other, { t: 'peer', present: true });
 }
 
@@ -74,7 +75,7 @@ wss.on('connection', ws => {
         break;
       case 'create': {
         const code = makeCode();
-        const l = { code, id: nextId++, players: [null, null], data: [blank(), blank()], emptyAt: 0 };
+        const l = { code, id: nextId++, players: [null, null], data: [blank(), blank()], cdata: [Object.create(null), Object.create(null)], emptyAt: 0 };
         lobbies.set(code, l);
         enter(ws, l);
         break;
@@ -96,8 +97,19 @@ wss.on('connection', ws => {
         send(ws.lobby.players[2 - ws.slot], { t: 'data', slot: ws.slot, d: out });
         break;
       }
+      case 'setc': {
+        if (!ws.lobby) return;
+        const k = String(m.k === undefined ? '' : m.k).slice(0, 40);
+        if (!k) return;
+        const store = ws.lobby.cdata[ws.slot - 1];
+        if (!(k in store) && Object.keys(store).length >= MAX_CUSTOM) return;
+        const v = clean(m.v === undefined ? '' : m.v);
+        store[k] = v;
+        send(ws.lobby.players[2 - ws.slot], { t: 'datac', slot: ws.slot, k, v });
+        break;
+      }
       case 'get':
-        if (ws.lobby) send(ws, { t: 'snapshot', data: ws.lobby.data });
+        if (ws.lobby) send(ws, { t: 'snapshot', data: ws.lobby.data, cdata: ws.lobby.cdata });
         break;
     }
   });
