@@ -12,12 +12,6 @@ const MAX_MSG_PER_SEC = 90;
 const lobbies = new Map();
 let nextId = 1;
 
-// short-code registry for PC-hosted servers behind a Cloudflare tunnel: code -> { url, t }
-const regs = new Map();
-const TUNNEL_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
-const CODE_RE = /^[A-HJ-NP-Z2-9]{5}$/;
-const REG_TTL = 10 * 60 * 1000;
-
 const blank = () => { const o = {}; for (const f of FIELDS) o[f] = 0; return o; };
 const clean = v => (typeof v === 'number' && isFinite(v)) ? v : String(v).slice(0, 20000);
 const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
@@ -27,14 +21,6 @@ function makeCode() {
     let c = REGION;
     for (let i = 0; i < 4; i++) c += ALPHA[Math.floor(Math.random() * ALPHA.length)];
     if (!lobbies.has(c)) return c;
-  }
-}
-
-function makeRegCode() {
-  for (;;) {
-    let c = '';
-    for (let i = 0; i < 5; i++) c += ALPHA[Math.floor(Math.random() * ALPHA.length)];
-    if (!regs.has(c)) return c;
   }
 }
 
@@ -84,40 +70,6 @@ function applyCustom(l, slot, obj) {
 }
 
 const server = http.createServer((req, res) => {
-  res.setHeader('access-control-allow-origin', '*');
-  res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
-  res.setHeader('access-control-allow-headers', 'content-type');
-  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  const path = (req.url || '').split('?')[0];
-
-  if (req.method === 'POST' && path === '/reg') {
-    let body = '';
-    req.on('data', c => { body += c; if (body.length > 1024) req.destroy(); });
-    req.on('end', () => {
-      let j = null;
-      try { j = JSON.parse(body); } catch (e) {}
-      const url = j && String(j.url || '').replace(/\/+$/, '');
-      if (!url || !TUNNEL_RE.test(url)) { res.writeHead(400); return res.end('bad url'); }
-      let code = j.code && CODE_RE.test(String(j.code)) ? String(j.code) : null;
-      if (code && regs.has(code) && regs.get(code).url !== url) code = null;
-      if (!code) {
-        if (regs.size >= 500) { res.writeHead(503); return res.end('full'); }
-        code = makeRegCode();
-      }
-      regs.set(code, { url, t: Date.now() });
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ code }));
-    });
-    return;
-  }
-
-  if (req.method === 'GET' && path.startsWith('/r/')) {
-    const e = regs.get(path.slice(3).toUpperCase());
-    if (!e) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ url: e.url }));
-  }
-
   res.writeHead(200, { 'content-type': 'text/plain' });
   res.end('live.io ' + REGION + ' lobbies=' + lobbies.size);
 });
@@ -205,7 +157,6 @@ setInterval(() => {
   }
   const now = Date.now();
   for (const [code, l] of lobbies) if (l.emptyAt && now - l.emptyAt > 60000) lobbies.delete(code);
-  for (const [code, e] of regs) if (now - e.t > REG_TTL) regs.delete(code);
 }, 30000);
 
 server.listen(PORT, () => console.log('live.io ' + REGION + ' on :' + PORT));

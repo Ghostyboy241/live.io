@@ -1,6 +1,5 @@
 @echo off
-title live.io PC sunucusu
-cd /d "%~dp0"
+title live.io local server
 where node >nul 2>nul
 if errorlevel 1 (
   echo Node.js bulunamadi, winget ile kuruluyor...
@@ -9,13 +8,10 @@ if errorlevel 1 (
   pause
   exit /b
 )
+cd /d "%~dp0"
 if not exist node_modules call npm install --omit=dev
-if not exist cloudflared.exe (
-  echo cloudflared indiriliyor, bir kerelik...
-  powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing -Uri https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe -OutFile cloudflared.exe"
-)
 echo.
-echo Sunucu ve tunel baslatiliyor. Port acmaniza gerek yok.
+echo live.io sunucusu ws://localhost:8080 adresinde calisiyor.
 echo Kapatmak icin bu pencereyi kapatin.
-node host.js
+node server.js
 pause
