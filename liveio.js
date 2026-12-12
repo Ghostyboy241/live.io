@@ -164,7 +164,8 @@
           { opcode: 'setOtherCustom', blockType: C, text: 'set other player custom [NAME] to [VALUE]', arguments: { NAME: { type: STR, defaultValue: 'name' }, VALUE: { type: STR, defaultValue: '0' } } },
           { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } },
           '---',
-          { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: '127.0.0.1:8080' } } }
+          { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: '127.0.0.1:8080' } } },
+          { opcode: 'localAddress', blockType: R, text: 'Local test address' }
         ]
       };
     }
@@ -253,17 +254,20 @@
     }
 
     setLocalAddress(a) {
-      let s = String(a.ADDRESS).trim();
+      let s = String(a.ADDRESS).trim().replace(/\/+$/, '');
       if (!s) return;
+      s = s.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
       if (!/^wss?:\/\//i.test(s)) {
-        if (!/:\d+$/.test(s)) s += ':8080';
-        s = 'ws://' + s;
+        const isIp = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(s) || /^localhost(:\d+)?$/i.test(s);
+        s = isIp ? 'ws://' + (/:\d+$/.test(s) ? s : s + ':8080') : 'wss://' + s;
       }
       SERVERS.local.url = s;
       delete this.status.local;
       if (this.connKey === 'local') this.close();
       if (this.region === 'local') this.probe('local');
     }
+
+    localAddress() { return SERVERS.local.url; }
   }
 
   Scratch.extensions.register(new LiveIO());
