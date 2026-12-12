@@ -156,7 +156,9 @@
           { opcode: 'getData', blockType: R, text: 'get data player [PLAYER] [FIELD]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, FIELD: { type: STR, menu: 'fields', defaultValue: 'x' } } },
           '---',
           { opcode: 'setMyCustom', blockType: C, text: 'set my custom [NAME] to [VALUE]', arguments: { NAME: { type: STR, defaultValue: 'name' }, VALUE: { type: STR, defaultValue: '0' } } },
-          { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } }
+          { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } },
+          '---',
+          { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: '127.0.0.1:8080' } } }
         ]
       };
     }
@@ -235,6 +237,19 @@
       if (p !== 1 && p !== 2) return '';
       const v = this.cdata[p - 1].get(String(a.NAME).trim().slice(0, 40));
       return v === undefined ? 0 : v;
+    }
+
+    setLocalAddress(a) {
+      let s = String(a.ADDRESS).trim();
+      if (!s) return;
+      if (!/^wss?:\/\//i.test(s)) {
+        if (!/:\d+$/.test(s)) s += ':8080';
+        s = 'ws://' + s;
+      }
+      SERVERS.local.url = s;
+      delete this.status.local;
+      if (this.connKey === 'local') this.close();
+      if (this.region === 'local') this.probe('local');
     }
   }
 
