@@ -13,7 +13,7 @@ const lobbies = new Map();
 let nextId = 1;
 
 const blank = () => { const o = {}; for (const f of FIELDS) o[f] = 0; return o; };
-const clean = v => (typeof v === 'number' && isFinite(v)) ? v : String(v).slice(0, 200);
+const clean = v => (typeof v === 'number' && isFinite(v)) ? v : String(v).slice(0, 20000);
 const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
 function makeCode() {
@@ -73,7 +73,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/plain' });
   res.end('live.io ' + REGION + ' lobbies=' + lobbies.size);
 });
-const wss = new WebSocketServer({ server, maxPayload: 16384 });
+const wss = new WebSocketServer({ server, maxPayload: 65536 });
 
 wss.on('connection', ws => {
   ws.isAlive = true;
