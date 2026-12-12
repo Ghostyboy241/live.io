@@ -255,13 +255,19 @@
 
     setLocalAddress(a) {
       let s = String(a.ADDRESS).trim().replace(/\/+$/, '');
-      if (!s) return;
-      s = s.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
-      if (!/^wss?:\/\//i.test(s)) {
-        const isIp = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(s) || /^localhost(:\d+)?$/i.test(s);
-        s = isIp ? 'ws://' + (/:\d+$/.test(s) ? s : s + ':8080') : 'wss://' + s;
+      let url = 'ws://localhost:8080';
+      if (s) {
+        s = s.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+        if (!/^wss?:\/\//i.test(s)) {
+          const isIp = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(s) || /^localhost(:\d+)?$/i.test(s);
+          s = isIp ? 'ws://' + (/:\d+$/.test(s) ? s : s + ':8080') : 'wss://' + s;
+        }
+        try {
+          const u = new URL(s);
+          if ((u.protocol === 'ws:' || u.protocol === 'wss:') && u.hostname) url = s;
+        } catch (e) {}
       }
-      SERVERS.local.url = s;
+      SERVERS.local.url = url;
       delete this.status.local;
       if (this.connKey === 'local') this.close();
       if (this.region === 'local') this.probe('local');
