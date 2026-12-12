@@ -87,7 +87,12 @@
           break;
         case 'peer': this.peer = !!m.present; break;
         case 'data': if (m.slot === 1 || m.slot === 2) Object.assign(this.data[m.slot - 1], m.d); break;
-        case 'datac': if (m.slot === 1 || m.slot === 2) this.cdata[m.slot - 1].set(String(m.k), m.v); break;
+        case 'datac':
+          if (m.slot === 1 || m.slot === 2) {
+            this.cdata[m.slot - 1].set(String(m.k), m.v);
+            if (m.slot === this.slot) this.cbuf.set(String(m.k), m.v);
+          }
+          break;
         case 'snapshot':
           for (let i = 0; i < 2; i++) {
             if (i === this.slot - 1) continue;
@@ -156,6 +161,7 @@
           { opcode: 'getData', blockType: R, text: 'get data player [PLAYER] [FIELD]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, FIELD: { type: STR, menu: 'fields', defaultValue: 'x' } } },
           '---',
           { opcode: 'setMyCustom', blockType: C, text: 'set my custom [NAME] to [VALUE]', arguments: { NAME: { type: STR, defaultValue: 'name' }, VALUE: { type: STR, defaultValue: '0' } } },
+          { opcode: 'setOtherCustom', blockType: C, text: 'set other player custom [NAME] to [VALUE]', arguments: { NAME: { type: STR, defaultValue: 'name' }, VALUE: { type: STR, defaultValue: '0' } } },
           { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } },
           '---',
           { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: '127.0.0.1:8080' } } }
@@ -230,6 +236,13 @@
         this.cdata[this.slot - 1].set(k, a.VALUE);
         this.tx({ t: 'setc', k, v: a.VALUE });
       }
+    }
+
+    setOtherCustom(a) {
+      const k = String(a.NAME).trim().slice(0, 40);
+      if (!k || !this.slot) return;
+      this.cdata[2 - this.slot].set(k, a.VALUE);
+      this.tx({ t: 'setc', k, v: a.VALUE, o: 1 });
     }
 
     getDataCustom(a) {

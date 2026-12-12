@@ -104,11 +104,12 @@ wss.on('connection', ws => {
         if (!ws.lobby) return;
         const k = String(m.k === undefined ? '' : m.k).slice(0, 40);
         if (!k) return;
-        const store = ws.lobby.cdata[ws.slot - 1];
+        const target = m.o ? 3 - ws.slot : ws.slot;
+        const store = ws.lobby.cdata[target - 1];
         if (!(k in store) && Object.keys(store).length >= MAX_CUSTOM) return;
         const v = clean(m.v === undefined ? '' : m.v);
         store[k] = v;
-        send(ws.lobby.players[2 - ws.slot], { t: 'datac', slot: ws.slot, k, v });
+        send(ws.lobby.players[2 - ws.slot], { t: 'datac', slot: target, k, v });
         break;
       }
       case 'get':
