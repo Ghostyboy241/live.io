@@ -7,6 +7,7 @@ const REGION = (process.env.REGION || 'L').toUpperCase().slice(0, 1);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FIELDS = ['x', 'y', 'pos', 'data1', 'data2', 'data3', 'data4', 'data5'];
 const MAX_CUSTOM = 50;
+const MAX_MSG_PER_SEC = 90;
 
 const lobbies = new Map();
 let nextId = 1;
@@ -50,11 +51,29 @@ function enter(ws, l) {
   if (other) send(other, { t: 'peer', present: true });
 }
 
+// apply a {name: value} object of custom data to a player's store, returns what was applied
+function applyCustom(l, slot, obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const store = l.cdata[slot - 1];
+  const out = {};
+  let n = 0;
+  for (const k of Object.keys(obj)) {
+    if (n++ >= MAX_CUSTOM) break;
+    const key = k.slice(0, 40);
+    if (!key) continue;
+    if (!(key in store) && Object.keys(store).length >= MAX_CUSTOM) continue;
+    const v = clean(obj[k]);
+    store[key] = v;
+    out[key] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/plain' });
   res.end('live.io ' + REGION + ' lobbies=' + lobbies.size);
 });
-const wss = new WebSocketServer({ server, maxPayload: 2048 });
+const wss = new WebSocketServer({ server, maxPayload: 16384 });
 
 wss.on('connection', ws => {
   ws.isAlive = true;
@@ -67,7 +86,7 @@ wss.on('connection', ws => {
   ws.on('message', raw => {
     const now = Date.now();
     if (now - ws.winStart > 1000) { ws.winStart = now; ws.winCount = 0; }
-    if (++ws.winCount > 60) return;
+    if (++ws.winCount > MAX_MSG_PER_SEC) return;
     let m;
     try { m = JSON.parse(raw); } catch (e) { return; }
     if (!m || typeof m !== 'object') return;
@@ -93,11 +112,19 @@ wss.on('connection', ws => {
         leave(ws);
         break;
       case 'set': {
-        if (!ws.lobby || !m.d || typeof m.d !== 'object') return;
-        const out = {};
-        for (const f of FIELDS) if (f in m.d) out[f] = clean(m.d[f]);
-        Object.assign(ws.lobby.data[ws.slot - 1], out);
-        send(ws.lobby.players[2 - ws.slot], { t: 'data', slot: ws.slot, d: out });
+        const l = ws.lobby;
+        if (!l) return;
+        const peerWs = l.players[2 - ws.slot];
+        if (m.d && typeof m.d === 'object') {
+          const out = {};
+          for (const f of FIELDS) if (f in m.d) out[f] = clean(m.d[f]);
+          Object.assign(l.data[ws.slot - 1], out);
+          if (Object.keys(out).length) send(peerWs, { t: 'data', slot: ws.slot, d: out });
+        }
+        const own = applyCustom(l, ws.slot, m.c);
+        if (own) send(peerWs, { t: 'datacs', slot: ws.slot, c: own });
+        const oth = applyCustom(l, 3 - ws.slot, m.oc);
+        if (oth) send(peerWs, { t: 'datacs', slot: 3 - ws.slot, c: oth });
         break;
       }
       case 'setc': {

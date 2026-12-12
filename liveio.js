@@ -28,14 +28,30 @@
       setTimeout(() => this.probe(this.region), 500);
       this.buf = this.blank();
       this.cbuf = new Map();
+      this.clearQ();
       this.resetLobby();
       setInterval(() => this.sendPing(), 2000);
+      setInterval(() => this.flush(), 25);
     }
 
     blank() { const o = {}; for (const f of FIELDS) o[f] = 0; return o; }
-    resetLobby() { this.code = ''; this.id = 0; this.slot = 0; this.peer = false; this.data = [this.blank(), this.blank()]; this.cdata = [new Map(), new Map()]; }
+    clearQ() { this.qd = {}; this.qc = new Map(); this.qo = new Map(); }
+    resetLobby() { this.code = ''; this.id = 0; this.slot = 0; this.peer = false; this.data = [this.blank(), this.blank()]; this.cdata = [new Map(), new Map()]; this.clearQ(); }
     tx(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
     sendPing() { this.tx({ t: 'ping', ts: Date.now() }); }
+
+    // sends all pending set/custom values in ONE message (last value of each name wins)
+    flush() {
+      if (!this.slot || !(this.ws && this.ws.readyState === 1)) return;
+      const hasD = Object.keys(this.qd).length, hasC = this.qc.size, hasO = this.qo.size;
+      if (!hasD && !hasC && !hasO) return;
+      const m = { t: 'set' };
+      if (hasD) m.d = this.qd;
+      if (hasC) m.c = Object.fromEntries(this.qc);
+      if (hasO) m.oc = Object.fromEntries(this.qo);
+      this.clearQ();
+      this.tx(m);
+    }
 
     close() {
       if (this.ws) { const w = this.ws; this.ws = null; this.connKey = null; try { w.close(); } catch (e) {} }
@@ -78,10 +94,11 @@
           this.code = m.code; this.id = m.id; this.slot = m.slot; this.peer = !!m.peer;
           this.data = [Object.assign(this.blank(), m.data[0]), Object.assign(this.blank(), m.data[1])];
           this.data[this.slot - 1] = Object.assign({}, this.buf);
-          this.tx({ t: 'set', d: this.buf });
           this.cdata = [new Map(Object.entries((m.cdata && m.cdata[0]) || {})), new Map(Object.entries((m.cdata && m.cdata[1]) || {}))];
           this.cdata[this.slot - 1] = new Map(this.cbuf);
-          for (const [k, v] of this.cbuf) this.tx({ t: 'setc', k, v });
+          this.qd = Object.assign({}, this.buf);
+          this.qc = new Map(this.cbuf);
+          this.flush();
           this.err = '';
           if (this.pending) this.pending(true);
           break;
@@ -91,6 +108,14 @@
           if (m.slot === 1 || m.slot === 2) {
             this.cdata[m.slot - 1].set(String(m.k), m.v);
             if (m.slot === this.slot) this.cbuf.set(String(m.k), m.v);
+          }
+          break;
+        case 'datacs':
+          if ((m.slot === 1 || m.slot === 2) && m.c) {
+            for (const k in m.c) {
+              this.cdata[m.slot - 1].set(k, m.c[k]);
+              if (m.slot === this.slot) this.cbuf.set(k, m.c[k]);
+            }
           }
           break;
         case 'snapshot':
@@ -208,19 +233,20 @@
       this.buf[f] = a.VALUE;
       if (this.slot) {
         this.data[this.slot - 1][f] = a.VALUE;
-        this.tx({ t: 'set', d: { [f]: a.VALUE } });
+        this.qd[f] = a.VALUE;
       }
     }
 
     sendMine() {
       if (!this.slot) return;
       this.data[this.slot - 1] = Object.assign({}, this.buf);
-      this.tx({ t: 'set', d: this.buf });
       this.cdata[this.slot - 1] = new Map(this.cbuf);
-      for (const [k, v] of this.cbuf) this.tx({ t: 'setc', k, v });
+      this.qd = Object.assign({}, this.buf);
+      this.qc = new Map(this.cbuf);
+      this.flush();
     }
 
-    getOther() { this.tx({ t: 'get' }); }
+    getOther() { this.flush(); this.tx({ t: 'get' }); }
 
     getData(a) {
       const p = Number(a.PLAYER);
@@ -235,7 +261,7 @@
       this.cbuf.set(k, a.VALUE);
       if (this.slot) {
         this.cdata[this.slot - 1].set(k, a.VALUE);
-        this.tx({ t: 'setc', k, v: a.VALUE });
+        this.qc.set(k, a.VALUE);
       }
     }
 
@@ -243,7 +269,7 @@
       const k = String(a.NAME).trim().slice(0, 40);
       if (!k || !this.slot) return;
       this.cdata[2 - this.slot].set(k, a.VALUE);
-      this.tx({ t: 'setc', k, v: a.VALUE, o: 1 });
+      this.qo.set(k, a.VALUE);
     }
 
     getDataCustom(a) {
