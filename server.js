@@ -27,6 +27,7 @@ function leave(ws) {
   const l = ws.lobby;
   if (!l) return;
   l.players[ws.slot - 1] = null;
+  if (l.everFull) l.locked = true;
   const other = l.players[2 - ws.slot];
   if (other) send(other, { t: 'peer', present: false });
   else l.emptyAt = Date.now();
@@ -35,6 +36,7 @@ function leave(ws) {
 }
 
 function enter(ws, l) {
+  if (l.locked) return send(ws, { t: 'error', code: 'lobby closed' });
   if (l.players.indexOf(null) === -1) return send(ws, { t: 'error', code: 'lobby full' });
   leave(ws);
   const i = l.players.indexOf(null);
@@ -42,6 +44,7 @@ function enter(ws, l) {
   l.emptyAt = 0;
   ws.lobby = l;
   ws.slot = i + 1;
+  if (l.players.indexOf(null) === -1) l.everFull = true;
   const other = l.players[1 - i];
   send(ws, { t: 'joined', code: l.code, id: l.id, slot: ws.slot, peer: !!other, data: l.data, cdata: l.cdata });
   if (other) send(other, { t: 'peer', present: true });
@@ -75,7 +78,7 @@ wss.on('connection', ws => {
         break;
       case 'create': {
         const code = makeCode();
-        const l = { code, id: nextId++, players: [null, null], data: [blank(), blank()], cdata: [Object.create(null), Object.create(null)], emptyAt: 0 };
+        const l = { code, id: nextId++, players: [null, null], data: [blank(), blank()], cdata: [Object.create(null), Object.create(null)], emptyAt: 0, everFull: false, locked: false };
         lobbies.set(code, l);
         enter(ws, l);
         break;
