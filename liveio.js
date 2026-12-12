@@ -1,8 +1,9 @@
-// live.io - TurboWarp extension (unsandboxed). Fill in the server URLs below after deploying.
+// live.io v5 - TurboWarp extension (unsandboxed).
 (function (Scratch) {
   'use strict';
   if (!Scratch.extensions.unsandboxed) throw new Error('live.io must run unsandboxed');
 
+  const VERSION = 5;
   const SERVERS = {
     istanbul: { name: 'EU Istanbul', url: 'wss://REPLACE-istanbul.example.com', L: 'I' },
     frankfurt: { name: 'EU Frankfurt', url: 'wss://liveio-frankfurt.onrender.com', L: 'F' },
@@ -63,14 +64,15 @@
       if (this.ws && this.ws.readyState === 1 && this.connKey === key) return Promise.resolve(true);
       this.close();
       return new Promise(res => {
-        let ws;
-        try { ws = new WebSocket(SERVERS[key].url); } catch (e) { this.err = 'bad server url'; return res(false); }
-        const t = setTimeout(() => { this.err = 'connection timeout'; try { ws.close(); } catch (e) {} res(false); }, 7000);
-        ws.onopen = () => { clearTimeout(t); this.ws = ws; this.connKey = key; this.region = key; this.sendPing(); res(true); };
+        let ws, opened = false;
+        try { ws = new WebSocket(SERVERS[key].url); } catch (e) { this.err = 'bad server url: ' + SERVERS[key].url; return res(false); }
+        const t = setTimeout(() => { this.err = 'connection timeout'; try { ws.close(); } catch (e) {} res(false); }, 15000);
+        ws.onopen = () => { opened = true; clearTimeout(t); this.ws = ws; this.connKey = key; this.region = key; this.sendPing(); res(true); };
         ws.onerror = () => { this.err = 'connection failed'; };
-        ws.onclose = () => {
+        ws.onclose = e => {
           clearTimeout(t);
           if (this.ws === ws) { this.ws = null; this.connKey = null; this.resetLobby(); this.ping = 0; }
+          else if (!opened) this.err = 'connection failed (code ' + (e && e.code) + ')';
           res(false);
         };
         ws.onmessage = e => this.onMsg(e.data);
@@ -80,7 +82,7 @@
     request(msg) {
       return new Promise(res => {
         if (this.pending) this.pending(false);
-        const t = setTimeout(() => { this.pending = null; this.err = 'request timeout'; res(false); }, 7000);
+        const t = setTimeout(() => { this.pending = null; this.err = 'request timeout'; res(false); }, 10000);
         this.pending = ok => { clearTimeout(t); this.pending = null; res(ok); };
         this.tx(msg);
       });
@@ -96,11 +98,11 @@
           this.data[this.slot - 1] = Object.assign({}, this.buf);
           this.cdata = [new Map(Object.entries((m.cdata && m.cdata[0]) || {})), new Map(Object.entries((m.cdata && m.cdata[1]) || {}))];
           this.cdata[this.slot - 1] = new Map(this.cbuf);
+          this.err = '';
+          if (this.pending) this.pending(true);
           this.qd = Object.assign({}, this.buf);
           this.qc = new Map(this.cbuf);
           this.flush();
-          this.err = '';
-          if (this.pending) this.pending(true);
           break;
         case 'peer': this.peer = !!m.present; break;
         case 'data': if (m.slot === 1 || m.slot === 2) Object.assign(this.data[m.slot - 1], m.d); break;
@@ -190,11 +192,13 @@
           { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } },
           '---',
           { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: '127.0.0.1:8080' } } },
-          { opcode: 'localAddress', blockType: R, text: 'Local test address' }
+          { opcode: 'localAddress', blockType: R, text: 'Local test address' },
+          { opcode: 'version', blockType: R, text: 'live.io version' }
         ]
       };
     }
 
+    version() { return 'v' + VERSION; }
     selectServer(a) { const k = lc(a.SERVER); if (SERVERS[k]) { this.region = k; this.probe(k); } }
     async checkStatus() { await this.probe(this.region); }
     serverStatus() { return this.status[this.region] || 'unknown'; }
