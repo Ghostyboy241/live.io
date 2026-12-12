@@ -1,9 +1,9 @@
-// live.io v5 - TurboWarp extension (unsandboxed).
+// live.io v6 - TurboWarp extension (unsandboxed).
 (function (Scratch) {
   'use strict';
   if (!Scratch.extensions.unsandboxed) throw new Error('live.io must run unsandboxed');
 
-  const VERSION = 5;
+  const VERSION = 6;
   const SERVERS = {
     istanbul: { name: 'EU Istanbul', url: 'wss://REPLACE-istanbul.example.com', L: 'I' },
     frankfurt: { name: 'EU Frankfurt', url: 'wss://liveio-frankfurt.onrender.com', L: 'F' },
@@ -191,7 +191,7 @@
           { opcode: 'setOtherCustom', blockType: C, text: 'set other player custom [NAME] to [VALUE]', arguments: { NAME: { type: STR, defaultValue: 'name' }, VALUE: { type: STR, defaultValue: '0' } } },
           { opcode: 'getDataCustom', blockType: R, text: 'get data player [PLAYER] custom [NAME]', arguments: { PLAYER: { type: STR, menu: 'players', defaultValue: '1' }, NAME: { type: STR, defaultValue: 'name' } } },
           '---',
-          { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: '127.0.0.1:8080' } } },
+          { opcode: 'setLocalAddress', blockType: C, text: 'set Local test address to [ADDRESS]', arguments: { ADDRESS: { type: STR, defaultValue: 'ABCDE' } } },
           { opcode: 'localAddress', blockType: R, text: 'Local test address' },
           { opcode: 'version', blockType: R, text: 'live.io version' }
         ]
@@ -283,9 +283,19 @@
       return v === undefined ? 0 : v;
     }
 
-    setLocalAddress(a) {
+    // accepts: empty (localhost), a 5-character code from host.js (resolved via the Frankfurt registry),
+    // a full https/wss address, a domain, or an IPv4 address
+    async setLocalAddress(a) {
       let s = String(a.ADDRESS).trim().replace(/\/+$/, '');
       let url = 'ws://localhost:8080';
+      if (/^[A-Za-z2-9]{5}$/.test(s)) {
+        try {
+          const base = SERVERS.frankfurt.url.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+          const r = await fetch(base + '/r/' + s.toUpperCase());
+          if (!r.ok) { this.err = 'host code not found'; return; }
+          s = String((await r.json()).url || '');
+        } catch (e) { this.err = 'host code lookup failed'; return; }
+      }
       if (s) {
         s = s.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
         if (!/^wss?:\/\//i.test(s)) {
@@ -298,6 +308,7 @@
         } catch (e) {}
       }
       SERVERS.local.url = url;
+      this.err = '';
       delete this.status.local;
       if (this.connKey === 'local') this.close();
       if (this.region === 'local') this.probe('local');
